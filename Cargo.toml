@@ -1,6 +1,6 @@
 [package]
 name = "cggtts"
-version = "4.4.0"
+version = "4.5.0"
 license = "MPL-2.0"
 authors = ["Guillaume W. Bres <guillaume.bressaix@gmail.com>"]
 description = "CGGTTS data parsing and synthesis"
