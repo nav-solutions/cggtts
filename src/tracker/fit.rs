@@ -194,10 +194,11 @@ impl SVTracker {
         let (srsys, srsys_b) = (fit[1], fit[0]);
         let refsys_fit = srsys * t_mid_s + srsys_b;
 
-        // DSG
+        // DSG: residuals to the linear fit
         let mut dsg = 0.0_f64;
-        for obs in self.buffer.iter() {
-            dsg += (obs.refsys - refsys_fit).powi(2);
+        for (t_s, obs) in x_s.iter().zip(self.buffer.iter()) {
+            let refsys_t = refsys_fit + srsys * (t_s - t_mid_s);
+            dsg += (obs.refsys - refsys_t).powi(2);
         }
         dsg /= self.size as f64;
         dsg = dsg.sqrt();
@@ -253,10 +254,11 @@ impl SVTracker {
             let (smsi, smsi_b) = (fit[1], fit[0]);
             let msio_fit = smsi * t_mid_s + smsi_b;
 
-            // ISG
+            // ISG: residuals to the linear fit
             let mut isg = 0.0_f64;
-            for i in 0..msio_len {
-                isg += (msio_fit - msio[i]).powi(2);
+            for (t_s, msio) in x_s.iter().zip(msio.iter()) {
+                let msio_t = msio_fit + smsi * (t_s - t_mid_s);
+                isg += (msio - msio_t).powi(2);
             }
             isg /= self.size as f64;
             isg = isg.sqrt();
@@ -420,6 +422,48 @@ mod test {
 
         assert_eq!(fitted.elevation_deg, 6.1);
         assert_eq!(fitted.azimuth_deg, 7.1);
+    }
+
+    #[test]
+    fn fit_residuals() {
+        let g01 = SV::from_str("G01").unwrap();
+        let t0 = Epoch::from_str("2020-06-25T00:09:00 UTC").unwrap();
+
+        // 13' track with a 30s sampling: linear drift and +/- 1 ns of noise.
+        // DSG and ISG only describe the noise, whatever the drift.
+        for drift_s_s in [0.0, 1.0E-11, 1.0E-10] {
+            let mut tracker = SVTracker::new(g01);
+
+            for i in 0..27 {
+                let dt_s = 30.0 * i as f64;
+                let noise_s = if i % 2 == 0 { 1.0E-9 } else { -1.0E-9 };
+                let value = 1.0E-6 + drift_s_s * dt_s + noise_s;
+
+                tracker.new_observation(Observation {
+                    epoch: t0 + Duration::from_seconds(dt_s),
+                    refsv: value,
+                    refsys: value,
+                    mdtr: 0.0,
+                    mdio: 0.0,
+                    msio: Some(value),
+                    elevation: 10.0,
+                    azimuth: 20.0,
+                });
+            }
+
+            let fitted = tracker.fit().unwrap();
+            let (dsg, isg) = (fitted.dsg, fitted.isg.unwrap());
+
+            assert!((fitted.srsys_s_s - drift_s_s).abs() < 1.0E-14);
+            assert!(
+                (dsg - 1.0E-9).abs() < 1.0E-11,
+                "drift={drift_s_s} dsg={dsg}"
+            );
+            assert!(
+                (isg - 1.0E-9).abs() < 1.0E-11,
+                "drift={drift_s_s} isg={isg}"
+            );
+        }
     }
 
     #[test]
